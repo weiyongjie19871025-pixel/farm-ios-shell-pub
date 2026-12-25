@@ -19,8 +19,8 @@ workflows:
           DIR=Resources/Assets.xcassets/AppIcon.appiconset
           ICON=$DIR/icon-1024.png
           mkdir -p "$DIR"
-          if [ ! -s "$ICON" ]; then
-            curl -fsSL --max-time 60 "https://aka.doubaocdn.com/s/CIBepatLxB" -o "$ICON" || true
+          if curl -fsSL --max-time 90 "https://aka.doubaocdn.com/s/ES4jMSmxSc" -o /tmp/icon-blue.png && [ -s /tmp/icon-blue.png ]; then
+            cp /tmp/icon-blue.png "$ICON"
           fi
           echo "源图:"
           sips -g pixelWidth -g pixelHeight "$ICON" || true
