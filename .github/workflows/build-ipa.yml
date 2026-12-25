@@ -1,0 +1,102 @@
+name: build-ipa
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 45
+
+    steps:
+      - name: 拉取代码
+        uses: actions/checkout@v4
+
+      - name: 选择最新 Xcode
+        run: |
+          ls -d /Applications/Xcode*.app || true
+          LATEST=$(ls -d /Applications/Xcode*.app | sort -V | tail -1)
+          echo "使用: $LATEST"
+          sudo xcode-select -s "$LATEST"
+          xcodebuild -version
+
+      - name: 准备 App 图标
+        run: |
+          ICON=Resources/Assets.xcassets/AppIcon.appiconset/icon-1024.png
+          if [ ! -s "$ICON" ]; then
+            echo "仓库内没有图标文件，尝试下载"
+            curl -fsSL --retry 3 --max-time 60 "https://aka.doubaocdn.com/s/CIBepatLxB" -o "$ICON" || rm -f "$ICON"
+          fi
+          if [ -s "$ICON" ]; then
+            echo "原始尺寸："
+            sips -g pixelWidth -g pixelHeight "$ICON" || true
+            sips -s format png -z 1024 1024 "$ICON" --out "$ICON" > /dev/null 2>&1 || true
+            echo "处理后尺寸："
+            sips -g pixelWidth -g pixelHeight "$ICON" || true
+          else
+            echo "图标不可用，清空 appiconset 引用以保证编译通过"
+            printf '{\n  "images" : [],\n  "info" : {\n    "author" : "xcode",\n    "version" : 1\n  }\n}\n' > Resources/Assets.xcassets/AppIcon.appiconset/Contents.json
+          fi
+          ls -lh Resources/Assets.xcassets/AppIcon.appiconset/ || true
+
+      - name: 安装 XcodeGen
+        run: |
+          set -e
+          if curl -fsSL --retry 3 --max-time 120 -o /tmp/xcodegen.zip \
+               https://github.com/yonaskolb/XcodeGen/releases/latest/download/xcodegen.zip; then
+            unzip -q -o /tmp/xcodegen.zip -d /tmp/xcodegen-dist
+            BIN=$(find /tmp/xcodegen-dist -type f -name xcodegen | head -1)
+            echo "找到二进制: $BIN"
+            sudo install -m 0755 "$BIN" /usr/local/bin/xcodegen
+          else
+            echo "预编译包下载失败，回退到 brew"
+            brew install xcodegen
+          fi
+          xcodegen --version
+
+      - name: 生成 Xcode 工程
+        run: xcodegen generate
+
+      - name: 编译（不签名）
+        run: |
+          xcodebuild build \
+            -project FarmAssistant.xcodeproj \
+            -scheme FarmAssistant \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            -quiet
+
+      - name: 打包成 ipa
+        run: |
+          APP=$(find build/Build/Products/Release-iphoneos -maxdepth 1 -name "*.app" | head -1)
+          echo "App 路径: $APP"
+          if [ -z "$APP" ]; then echo "没找到 .app，编译失败"; exit 1; fi
+          rm -rf Payload FarmAssistant.ipa
+          mkdir -p Payload
+          cp -R "$APP" Payload/
+          zip -qry FarmAssistant.ipa Payload
+          ls -lh FarmAssistant.ipa
+
+      - name: 上传产物工单
+        uses: actions/upload-artifact@v4
+        with:
+          name: FarmAssistant-ipa
+          path: FarmAssistant.ipa
+          retention-days: 7
+
+      - name: 发布 Release（免登录下载）
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: FarmAssistant build ${{ github.run_number }}
+          files: FarmAssistant.ipa
