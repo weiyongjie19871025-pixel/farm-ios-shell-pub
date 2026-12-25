@@ -15,11 +15,35 @@ workflows:
           xcodegen --version
       - name: 准备 App 图标
         script: |
-          ICON=Resources/Assets.xcassets/AppIcon.appiconset/icon-1024.png
+          DIR=Resources/Assets.xcassets/AppIcon.appiconset
+          ICON=$DIR/icon-1024.png
+          mkdir -p "$DIR"
           if [ ! -s "$ICON" ]; then
             curl -fsSL --max-time 60 "https://aka.doubaocdn.com/s/CIBepatLxB" -o "$ICON" || true
           fi
-          ls -lh Resources/Assets.xcassets/AppIcon.appiconset/ || true
+          echo "缩放前:"
+          sips -g pixelWidth -g pixelHeight "$ICON" || true
+          sips -s format png -z 1024 1024 "$ICON" --out "$ICON"
+          echo "缩放后:"
+          sips -g pixelWidth -g pixelHeight "$ICON"
+          cat > "$DIR/Contents.json" <<'JSON'
+          {
+            "images" : [
+              {
+                "filename" : "icon-1024.png",
+                "idiom" : "ios-marketing",
+                "scale" : "1x",
+                "size" : "1024x1024"
+              }
+            ],
+            "info" : {
+              "author" : "xcode",
+              "version" : 1
+            }
+          }
+          JSON
+          cat "$DIR/Contents.json"
+          ls -lh "$DIR"
       - name: 生成工程
         script: |
           xcodegen generate
