@@ -10,7 +10,12 @@ permissions:
 
 jobs:
   build:
-    runs-on: macos-15-intel
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        os: [macos-15, macos-15-intel, macos-26]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 45
 
     steps:
@@ -90,7 +95,7 @@ jobs:
       - name: 上传产物工单
         uses: actions/upload-artifact@v4
         with:
-          name: FarmAssistant-ipa
+          name: FarmAssistant-ipa-${{ matrix.os }}
           path: FarmAssistant.ipa
           retention-days: 7
 
