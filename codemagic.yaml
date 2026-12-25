@@ -8,7 +8,7 @@ workflows:
       vars:
         XCODE_PROJECT: "FarmAssistant.xcodeproj"
         XCODE_SCHEME: "FarmAssistant"
-        ICON_URL: "https://aka.doubaocdn.com/s/kI5W33A153"
+        ICON_SRC: "Resources/icon-blue-1024.png"
     scripts:
       - name: 安装 XcodeGen
         script: |
@@ -16,27 +16,47 @@ workflows:
           xcodegen --version
       - name: 准备 App 图标
         script: |
-          set +e
+          set -e
           DIR=Resources/Assets.xcassets/AppIcon.appiconset
-          ICON=$DIR/icon-1024.png
           mkdir -p "$DIR"
-          rm -f /tmp/icon-blue.png
-          curl -fsSL --retry 3 --retry-delay 2 --max-time 120 "$ICON_URL" -o /tmp/icon-blue.png
-          echo "curl exit: $?"
-          ls -l /tmp/icon-blue.png 2>/dev/null
-          if [ -s /tmp/icon-blue.png ] && file /tmp/icon-blue.png | grep -qi 'PNG image'; then
-            cp /tmp/icon-blue.png "$ICON"
-            echo "图标已替换为蓝色版"
-          else
-            echo "下载的图标无效，保留仓库内原图标"
-          fi
-          echo "源图:"
-          sips -g pixelWidth -g pixelHeight -g space "$ICON"
-          for spec in "icon-20@2x.png:40" "icon-20@3x.png:60" "icon-29@2x.png:58" "icon-29@3x.png:87" "icon-40@2x.png:80" "icon-40@3x.png:120" "icon-60@2x.png:120" "icon-60@3x.png:180"; do
-            NAME=${spec%%:*}
-            SIZE=${spec##*:}
-            sips -z "$SIZE" "$SIZE" "$ICON" --out "$DIR/$NAME" >/dev/null 2>&1 || echo "resize failed: $NAME"
-          done
+          ls -l "$ICON_SRC"
+          cat > /tmp/resize.swift <<'SWIFT'
+          import Foundation
+          import CoreGraphics
+          import ImageIO
+
+          let dir = "Resources/Assets.xcassets/AppIcon.appiconset"
+          let srcURL = URL(fileURLWithPath: "Resources/icon-blue-1024.png")
+          guard let source = CGImageSourceCreateWithURL(srcURL as CFURL, nil),
+                let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
+              print("cannot read source png"); exit(1)
+          }
+          print("\(CGImageGetWidth(image))x\(CGImageGetHeight(image))")
+          let sizes: [(String, Int)] = [
+            ("icon-20@2x.png", 40), ("icon-20@3x.png", 60),
+            ("icon-29@2x.png", 58), ("icon-29@3x.png", 87),
+            ("icon-40@2x.png", 80), ("icon-40@3x.png", 120),
+            ("icon-60@2x.png", 120), ("icon-60@3x.png", 180),
+            ("icon-1024.png", 1024)
+          ]
+          let space = CGColorSpace(name: CGColorSpace.sRGB)!
+          for (name, px) in sizes {
+            guard let ctx = CGContext(data: nil, width: px, height: px, bitsPerComponent: 8, bytesPerRow: 0, space: space, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else {
+              print("ctx failed \(name)"); exit(1)
+            }
+            ctx.interpolationQuality = .high
+            ctx.draw(image, in: CGRect(x: 0, y: 0, width: px, height: px))
+            guard let out = ctx.makeImage() else { print("image failed \(name)"); exit(1) }
+            let dst = URL(fileURLWithPath: dir + "/" + name)
+            guard let dest = CGImageDestinationCreateWithURL(dst as CFURL, "public.png" as CFString, 1, nil) else {
+              print("dest failed \(name)"); exit(1)
+            }
+            CGImageDestinationAddImage(dest, out, nil)
+            if !CGImageDestinationFinalize(dest) { print("write failed \(name)"); exit(1) }
+            print("wrote \(name) \(px)")
+          }
+          SWIFT
+          swift /tmp/resize.swift
           cat > "$DIR/Contents.json" <<'JSON'
           {
             "images" : [
@@ -54,7 +74,6 @@ workflows:
           }
           JSON
           ls -lh "$DIR"
-          exit 0
       - name: 生成工程
         script: |
           xcodegen generate
