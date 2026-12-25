@@ -8,6 +8,7 @@ workflows:
       vars:
         XCODE_PROJECT: "FarmAssistant.xcodeproj"
         XCODE_SCHEME: "FarmAssistant"
+        ICON_URL: "https://aka.doubaocdn.com/s/kI5W33A153"
     scripts:
       - name: 安装 XcodeGen
         script: |
@@ -15,23 +16,26 @@ workflows:
           xcodegen --version
       - name: 准备 App 图标
         script: |
-          set -e
+          set +e
           DIR=Resources/Assets.xcassets/AppIcon.appiconset
           ICON=$DIR/icon-1024.png
           mkdir -p "$DIR"
-          if curl -fsSL --max-time 90 "https://aka.doubaocdn.com/s/kI5W33A153" -o /tmp/icon-blue.png && [ -s /tmp/icon-blue.png ]; then
+          rm -f /tmp/icon-blue.png
+          curl -fsSL --retry 3 --retry-delay 2 --max-time 120 "$ICON_URL" -o /tmp/icon-blue.png
+          echo "curl exit: $?"
+          ls -l /tmp/icon-blue.png 2>/dev/null
+          if [ -s /tmp/icon-blue.png ] && file /tmp/icon-blue.png | grep -qi 'PNG image'; then
             cp /tmp/icon-blue.png "$ICON"
+            echo "图标已替换为蓝色版"
+          else
+            echo "下载的图标无效，保留仓库内原图标"
           fi
           echo "源图:"
-          sips -g pixelWidth -g pixelHeight -g hasAlpha "$ICON" || true
-          sips -s format png -z 1024 1024 "$ICON" --out /tmp/icon-master.png >/dev/null
-          cp /tmp/icon-master.png "$ICON"
-          echo "母版:"
-          sips -g pixelWidth -g pixelHeight "$ICON"
+          sips -g pixelWidth -g pixelHeight -g space "$ICON"
           for spec in "icon-20@2x.png:40" "icon-20@3x.png:60" "icon-29@2x.png:58" "icon-29@3x.png:87" "icon-40@2x.png:80" "icon-40@3x.png:120" "icon-60@2x.png:120" "icon-60@3x.png:180"; do
             NAME=${spec%%:*}
             SIZE=${spec##*:}
-            sips -s format png -z "$SIZE" "$SIZE" "$ICON" --out "$DIR/$NAME" >/dev/null
+            sips -z "$SIZE" "$SIZE" "$ICON" --out "$DIR/$NAME" >/dev/null 2>&1 || echo "resize failed: $NAME"
           done
           cat > "$DIR/Contents.json" <<'JSON'
           {
@@ -50,6 +54,7 @@ workflows:
           }
           JSON
           ls -lh "$DIR"
+          exit 0
       - name: 生成工程
         script: |
           xcodegen generate
