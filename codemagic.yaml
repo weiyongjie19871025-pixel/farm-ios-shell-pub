@@ -15,34 +15,40 @@ workflows:
           xcodegen --version
       - name: 准备 App 图标
         script: |
+          set -e
           DIR=Resources/Assets.xcassets/AppIcon.appiconset
           ICON=$DIR/icon-1024.png
           mkdir -p "$DIR"
           if [ ! -s "$ICON" ]; then
             curl -fsSL --max-time 60 "https://aka.doubaocdn.com/s/CIBepatLxB" -o "$ICON" || true
           fi
-          echo "缩放前:"
+          echo "源图:"
           sips -g pixelWidth -g pixelHeight "$ICON" || true
-          sips -s format png -z 1024 1024 "$ICON" --out "$ICON"
-          echo "缩放后:"
+          sips -s format jpeg -s formatOptions 100 "$ICON" --out /tmp/icon-flat.jpg >/dev/null
+          sips -s format png -z 1024 1024 /tmp/icon-flat.jpg --out "$ICON" >/dev/null
+          echo "母版:"
           sips -g pixelWidth -g pixelHeight "$ICON"
+          for spec in "icon-20@2x.png:40" "icon-20@3x.png:60" "icon-29@2x.png:58" "icon-29@3x.png:87" "icon-40@2x.png:80" "icon-40@3x.png:120" "icon-60@2x.png:120" "icon-60@3x.png:180"; do
+            NAME=${spec%%:*}
+            SIZE=${spec##*:}
+            sips -s format png -z "$SIZE" "$SIZE" "$ICON" --out "$DIR/$NAME" >/dev/null
+          done
           cat > "$DIR/Contents.json" <<'JSON'
           {
             "images" : [
-              {
-                "filename" : "icon-1024.png",
-                "idiom" : "ios-marketing",
-                "scale" : "1x",
-                "size" : "1024x1024"
-              }
+              { "filename" : "icon-20@2x.png", "idiom" : "iphone", "scale" : "2x", "size" : "20x20" },
+              { "filename" : "icon-20@3x.png", "idiom" : "iphone", "scale" : "3x", "size" : "20x20" },
+              { "filename" : "icon-29@2x.png", "idiom" : "iphone", "scale" : "2x", "size" : "29x29" },
+              { "filename" : "icon-29@3x.png", "idiom" : "iphone", "scale" : "3x", "size" : "29x29" },
+              { "filename" : "icon-40@2x.png", "idiom" : "iphone", "scale" : "2x", "size" : "40x40" },
+              { "filename" : "icon-40@3x.png", "idiom" : "iphone", "scale" : "3x", "size" : "40x40" },
+              { "filename" : "icon-60@2x.png", "idiom" : "iphone", "scale" : "2x", "size" : "60x60" },
+              { "filename" : "icon-60@3x.png", "idiom" : "iphone", "scale" : "3x", "size" : "60x60" },
+              { "filename" : "icon-1024.png", "idiom" : "ios-marketing", "scale" : "1x", "size" : "1024x1024" }
             ],
-            "info" : {
-              "author" : "xcode",
-              "version" : 1
-            }
+            "info" : { "author" : "xcode", "version" : 1 }
           }
           JSON
-          cat "$DIR/Contents.json"
           ls -lh "$DIR"
       - name: 生成工程
         script: |
